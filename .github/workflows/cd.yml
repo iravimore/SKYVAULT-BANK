@@ -39,7 +39,7 @@ jobs:
         with:
           ref: ${{ github.event.workflow_run.head_sha }}
 
-      # 2. Download immutable image digests from that CI run
+      # 2. Download image digests from the successful CI run
       - name: Download image digests
         uses: actions/download-artifact@v4
         with:
@@ -48,7 +48,7 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           path: image-metadata
 
-      # 3. Verify EC2 runner Kubernetes access
+      # 3. Verify Kubernetes access
       - name: Verify Kubernetes access
         run: |
           set -euo pipefail
@@ -56,7 +56,7 @@ jobs:
           kubectl cluster-info
           kubectl get nodes
 
-      # 4. Retrieve Docker Hub and backend credentials from Vault
+      # 4. Retrieve deployment secrets from Vault
       - name: Retrieve deployment secrets from Vault
         id: vault-secrets
         uses: hashicorp/vault-action@v3
@@ -96,7 +96,7 @@ jobs:
         run: |
           kubectl apply -f k8s/namespace.yaml
 
-      # 7. Create or update Docker Hub image pull secret
+      # 7. Configure Docker Hub image pull credentials
       - name: Configure Docker Hub image pull credentials
         env:
           DOCKERHUB_USERNAME: ${{ steps.vault-secrets.outputs.DOCKERHUB_USERNAME }}
@@ -111,7 +111,7 @@ jobs:
             --docker-password="$DOCKERHUB_TOKEN" \
             --dry-run=client -o yaml | kubectl apply -f -
 
-      # 8. Create or update backend application secrets
+      # 8. Configure backend JWT secrets
       - name: Configure backend JWT secrets
         env:
           JWT_SECRET: ${{ steps.vault-secrets.outputs.JWT_SECRET }}
@@ -130,7 +130,7 @@ jobs:
             --from-env-file="$SECRET_FILE" \
             --dry-run=client -o yaml | kubectl apply -f -
 
-      # 9. Apply ConfigMap with the actual frontend URL
+      # 9. Apply backend configuration
       - name: Apply backend configuration
         env:
           PRODUCTION_APP_URL: ${{ secrets.PRODUCTION_APP_URL }}
@@ -140,7 +140,7 @@ jobs:
           sed "s|https://REPLACE_WITH_YOUR_PRODUCTION_HOST|${PRODUCTION_APP_URL}|g" \
             k8s/configmap.yaml | kubectl apply -f -
 
-      # 10. Apply persistent storage and services
+      # 10. Apply storage and services
       - name: Apply storage and services
         run: |
           set -euo pipefail
@@ -148,7 +148,7 @@ jobs:
           kubectl apply -f k8s/backend-service.yaml
           kubectl apply -f k8s/frontend-service.yaml
 
-      # 11. Validate immutable images
+      # 11. Validate immutable image digests
       - name: Validate image digests
         id: images
         run: |
@@ -166,7 +166,7 @@ jobs:
           echo "backend=$BACKEND_IMAGE" >> "$GITHUB_OUTPUT"
           echo "frontend=$FRONTEND_IMAGE" >> "$GITHUB_OUTPUT"
 
-      # 12. Apply deployments with exact CI image digests
+      # 12. Deploy backend and frontend
       - name: Deploy backend and frontend
         env:
           BACKEND_IMAGE: ${{ steps.images.outputs.backend }}
@@ -180,7 +180,7 @@ jobs:
           sed -E "s|image: docker.io/REPLACE_DOCKERHUB_USERNAME/skyvault-frontend:bootstrap|image: ${FRONTEND_IMAGE}|" \
             k8s/frontend-deployment.yaml | kubectl apply -f -
 
-      # 13. Wait for workloads
+      # 13. Verify deployment rollout
       - name: Verify deployment rollout
         id: rollout
         run: |
@@ -192,7 +192,7 @@ jobs:
           kubectl -n "$K8S_NAMESPACE" rollout status \
             deployment/frontend --timeout=300s
 
-      # 14. Verify frontend responds
+      # 14. Smoke test frontend
       - name: Smoke test frontend
         id: smoke
         env:
@@ -212,7 +212,7 @@ jobs:
           echo "Frontend smoke test failed."
           exit 1
 
-      # 15. Roll back if rollout or smoke test fails
+      # 15. Roll back failed deployment
       - name: Roll back failed deployment
         if: failure() && (steps.rollout.outcome == 'failure' || steps.smoke.outcome == 'failure')
         run: |
