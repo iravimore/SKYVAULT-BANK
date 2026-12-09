@@ -1,4 +1,4 @@
-
+```yaml
 name: SkyVault Bank - CI
 
 on:
@@ -27,13 +27,8 @@ jobs:
 
   test-and-quality:
     name: Tests, lint and code quality
-
-    # Local SonarQube and Vault are accessible
-    # from your Ubuntu self-hosted runner.
     runs-on: self-hosted
 
-    # Do not execute untrusted fork PR code on
-    # your private self-hosted machine.
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
 
     permissions:
@@ -52,7 +47,7 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
 
-      # Backend dependencies and tests
+      # Backend
 
       - name: Install backend dependencies
         working-directory: backend
@@ -70,7 +65,7 @@ jobs:
         working-directory: backend
         run: npm run test:coverage
 
-      # Frontend dependencies and tests
+      # Frontend
 
       - name: Install frontend dependencies
         working-directory: frontend
@@ -103,7 +98,7 @@ jobs:
             secret/data/ci/sonarqube token | SONAR_TOKEN ;
             secret/data/ci/sonarqube url | SONAR_HOST_URL
 
-      # SonarQube code analysis
+      # SonarQube analysis
 
       - name: SonarQube analysis
         uses: SonarSource/sonarqube-scan-action@v5
@@ -141,7 +136,6 @@ jobs:
 
   build-scan-publish:
     name: Build, scan and publish container images
-
     runs-on: self-hosted
 
     needs: test-and-quality
@@ -283,3 +277,4 @@ jobs:
           path: image-metadata/*.txt
           if-no-files-found: error
           retention-days: 7
+```
