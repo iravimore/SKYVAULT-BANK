@@ -134,7 +134,7 @@ export default function Transfer() {
               Transfer <span className="font-semibold">₹{parseFloat(form.amount).toLocaleString('en-IN')}</span> to account{' '}
               <span className="font-semibold">{maskAccountNumber(form.toAccountNumber)}</span>?
             </p>
-            {form.description && <p className="text-sm text-gray-500 text-center mb-6">"{form.description}"</p>}
+            {form.description && <p className="text-sm text-gray-500 text-center mb-6">&quot;{form.description}&quot;</p>}
             <div className="flex gap-3">
               <Button variant="secondary" className="flex-1" onClick={() => setStep('form')} disabled={loading}>
                 Cancel
