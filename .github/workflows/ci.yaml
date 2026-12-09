@@ -1,3 +1,4 @@
+
 name: SkyVault Bank - CI
 
 on:
@@ -50,7 +51,7 @@ jobs:
 
       - name: Install backend dependencies
         working-directory: backend
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
 
       - name: Backend dependency audit
         working-directory: backend
@@ -165,14 +166,56 @@ jobs:
 
       - name: Build backend image
         run: |
+          set -euo pipefail
+
           docker build --pull \
             --tag skyvault-backend:${IMAGE_TAG} \
             ./backend
+
+      # Permanent backend dependency inventory
+
+      - name: Verify backend image dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          IMAGE="skyvault-backend:${IMAGE_TAG}"
+
+          echo "Inspecting backend image dependencies..."
+
+          docker run --rm --entrypoint node "$IMAGE" -e '
+            const fs = require("node:fs");
+            const path = require("node:path");
+            const { execFileSync } = require("node:child_process");
+
+            const root = "/app/node_modules";
+
+            const output = execFileSync(
+              "find",
+              [root, "-type", "f", "-path", "*/tar/package.json"],
+              { encoding: "utf8" }
+            ).trim();
+
+            if (!output) {
+              console.log("No standalone tar package found.");
+              process.exit(0);
+            }
+
+            for (const file of output.split("\n")) {
+              const pkg = JSON.parse(fs.readFileSync(file, "utf8"));
+
+              console.log(
+                `Package: ${pkg.name} | Version: ${pkg.version} | Path: ${file}`
+              );
+            }
+          '
 
       # Build frontend image
 
       - name: Build frontend image
         run: |
+          set -euo pipefail
+
           docker build --pull \
             --build-arg VITE_API_URL=/api \
             --tag skyvault-frontend:${IMAGE_TAG} \
@@ -243,6 +286,7 @@ jobs:
       # Publish frontend image
 
       - name: Tag and publish frontend image
+
         if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
         env:
           DOCKERHUB_USERNAME: ${{ steps.vault-dockerhub.outputs.DOCKERHUB_USERNAME }}
