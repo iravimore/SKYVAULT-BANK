@@ -1,7 +1,6 @@
-
 name: SkyVault Bank - CI
 
-"on":
+on:
   workflow_dispatch:
   pull_request:
     branches: [main, develop]
@@ -108,9 +107,11 @@ jobs:
         with:
           args: >
             -Dsonar.projectKey=skyvault-bank
-            -Dsonar.projectName=SkyVault Bank
+            -Dsonar.projectName=SkyVault-Bank
             -Dsonar.sources=backend,frontend
             -Dsonar.exclusions=**/node_modules/**,**/coverage/**,**/dist/**,**/build/**,**/*.db,**/*.sqlite
+
+      # Enforce SonarQube Quality Gate
 
       - name: Enforce SonarQube Quality Gate
         uses: SonarSource/sonarqube-quality-gate-action@v1
