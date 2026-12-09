@@ -101,7 +101,7 @@ jobs:
       # SonarQube analysis
 
       - name: SonarQube analysis
-        uses: SonarSource/sonarqube-scan-action@v5
+        uses: SonarSource/sonarqube-scan-action@v6
         env:
           SONAR_TOKEN: ${{ steps.vault-sonarqube.outputs.SONAR_TOKEN }}
           SONAR_HOST_URL: ${{ steps.vault-sonarqube.outputs.SONAR_HOST_URL }}
