@@ -1,16 +1,12 @@
 
 name: SkyVault Bank - CI
 
-on:
+"on":
   workflow_dispatch:
   pull_request:
-    branches:
-      - main
-      - develop
+    branches: [main, develop]
   push:
-    branches:
-      - main
-      - develop
+    branches: [main, develop]
 
 permissions:
   contents: read
@@ -99,8 +95,8 @@ jobs:
           role: github-actions-dockerhub
           jwtGithubAudience: https://github.com/${{ github.repository_owner }}
           secrets: |
-            secret/data/ci/sonarqube token | SONAR_TOKEN ;
-            secret/data/ci/sonarqube url | SONAR_HOST_URL
+            secret/data/data/ci/sonarqube token | SONAR_TOKEN ;
+            secret/data/data/ci/sonarqube url | SONAR_HOST_URL
 
       # SonarQube analysis
 
@@ -198,7 +194,6 @@ jobs:
           ignore-unfixed: true
 
       # Retrieve Docker Hub credentials from Vault
-      # Only on pushes to main
 
       - name: Retrieve Docker Hub credentials from Vault
         id: vault-dockerhub
@@ -211,8 +206,8 @@ jobs:
           role: github-actions-dockerhub
           jwtGithubAudience: https://github.com/${{ github.repository_owner }}
           secrets: |
-            secret/data/ci/dockerhub username | DOCKERHUB_USERNAME ;
-            secret/data/ci/dockerhub token | DOCKERHUB_TOKEN
+            secret/data/data/ci/dockerhub username | DOCKERHUB_USERNAME ;
+            secret/data/data/ci/dockerhub token | DOCKERHUB_TOKEN
 
       # Docker Hub login
 
