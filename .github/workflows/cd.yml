@@ -2,13 +2,6 @@
 name: SkyVault Bank - CD
 
 on:
-  workflow_dispatch:
-    inputs:
-      ci_run_id:
-        description: "Successful CI workflow run ID containing image-digests"
-        required: true
-        type: string
-
   workflow_run:
     workflows: ["SkyVault Bank - CI"]
     types: [completed]
@@ -28,16 +21,9 @@ jobs:
     name: Deploy to EC2 Minikube
 
     if: >-
-      (
-        github.event_name == 'workflow_dispatch' &&
-        github.ref == 'refs/heads/main'
-      ) ||
-      (
-        github.event_name == 'workflow_run' &&
-        github.event.workflow_run.conclusion == 'success' &&
-        github.event.workflow_run.head_branch == 'main' &&
-        github.event.workflow_run.event == 'push'
-      )
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.event == 'push'
 
     runs-on: self-hosted
 
@@ -48,20 +34,13 @@ jobs:
       K8S_NAMESPACE: skyvault
 
     steps:
-      # 1. Validate the selected successful CI run
+      # 1. Validate the successful CI run
       - name: Validate CI workflow run
         id: validate-ci
         uses: actions/github-script@v7
         with:
           script: |
-            const runId = context.eventName === 'workflow_run'
-              ? context.payload.workflow_run.id
-              : Number(context.payload.inputs.ci_run_id);
-
-            if (!Number.isSafeInteger(runId) || runId <= 0) {
-              throw new Error("Invalid CI workflow run ID.");
-            }
-
+            const runId = context.payload.workflow_run.id;
             const { owner, repo } = context.repo;
 
             const response = await github.rest.actions.getWorkflowRun({
@@ -86,24 +65,22 @@ jobs:
               run.event !== "push" ||
               run.head_branch !== "main"
             ) {
-              throw new Error(
-                "Selected CI run must be a successful push to main."
-              );
+              throw new Error("CI run validation failed.");
             }
 
             core.setOutput("run_id", String(run.id));
             core.setOutput("head_sha", run.head_sha);
 
-            core.info(`Validated successful CI run: ${run.id}`);
+            core.info(`Validated CI run: ${run.id}`);
             core.info(`Deployment commit: ${run.head_sha}`);
 
-      # 2. Checkout the exact revision used by successful CI
+      # 2. Checkout the exact successful CI revision
       - name: Checkout successful CI revision
         uses: actions/checkout@v4
         with:
           ref: ${{ steps.validate-ci.outputs.head_sha }}
 
-      # 3. Download immutable image digests from that CI run
+      # 3. Download immutable image digests
       - name: Download image digests
         uses: actions/download-artifact@v4
         with:
