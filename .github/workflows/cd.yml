@@ -79,7 +79,7 @@ jobs:
           DOCKERHUB_TOKEN: ${{ steps.vault-secrets.outputs.DOCKERHUB_TOKEN }}
           JWT_SECRET: ${{ steps.vault-secrets.outputs.JWT_SECRET }}
           JWT_REFRESH_SECRET: ${{ steps.vault-secrets.outputs.JWT_REFRESH_SECRET }}
-          PRODUCTION_APP_URL: ${{ vars.PRODUCTION_APP_URL }}
+          PRODUCTION_APP_URL: ${{ secrets.PRODUCTION_APP_URL }}
         run: |
           set -euo pipefail
 
@@ -133,7 +133,7 @@ jobs:
       # 9. Apply ConfigMap with the actual frontend URL
       - name: Apply backend configuration
         env:
-          PRODUCTION_APP_URL: ${{ vars.PRODUCTION_APP_URL }}
+          PRODUCTION_APP_URL: ${{ secrets.PRODUCTION_APP_URL }}
         run: |
           set -euo pipefail
 
@@ -196,7 +196,7 @@ jobs:
       - name: Smoke test frontend
         id: smoke
         env:
-          PRODUCTION_APP_URL: ${{ vars.PRODUCTION_APP_URL }}
+          PRODUCTION_APP_URL: ${{ secrets.PRODUCTION_APP_URL }}
         run: |
           set -euo pipefail
 
