@@ -24,11 +24,18 @@ RUN npm run build
 
 FROM nginxinc/nginx-unprivileged:1.27-alpine
 
+# Upgrade Alpine OS packages to available security fixes
+USER root
+RUN apk upgrade --no-cache
+
 # Copy custom Nginx configuration
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 
-# Vite is configured to generate build/ directory
+# Copy Vite production build
 COPY --from=builder /app/build /usr/share/nginx/html
+
+# Ensure non-root user owns frontend files
+RUN chown -R 101:101 /usr/share/nginx/html
 
 # Nginx unprivileged listens on port 8080
 EXPOSE 8080
