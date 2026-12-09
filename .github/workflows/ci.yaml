@@ -2,6 +2,7 @@
 name: SkyVault Bank - CI
 
 on:
+  workflow_dispatch:
   pull_request:
     branches: [main, develop]
   push:
