@@ -2,6 +2,13 @@
 name: SkyVault Bank - CD
 
 on:
+  workflow_dispatch:
+    inputs:
+      ci_run_id:
+        description: "Successful CI workflow run ID containing image-digests"
+        required: true
+        type: string
+
   workflow_run:
     workflows: ["SkyVault Bank - CI"]
     types: [completed]
@@ -19,10 +26,18 @@ concurrency:
 jobs:
   deploy-production:
     name: Deploy to EC2 Minikube
+
     if: >-
-      github.event.workflow_run.conclusion == 'success' &&
-      github.event.workflow_run.head_branch == 'main' &&
-      github.event.workflow_run.event == 'push'
+      (
+        github.event_name == 'workflow_dispatch' &&
+        github.ref == 'refs/heads/main'
+      ) ||
+      (
+        github.event_name == 'workflow_run' &&
+        github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.head_branch == 'main' &&
+        github.event.workflow_run.event == 'push'
+      )
 
     runs-on: self-hosted
 
@@ -33,30 +48,80 @@ jobs:
       K8S_NAMESPACE: skyvault
 
     steps:
-      # 1. Checkout exactly the commit that passed CI
+      # 1. Validate the selected successful CI run
+      - name: Validate CI workflow run
+        id: validate-ci
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const runId = context.eventName === 'workflow_run'
+              ? context.payload.workflow_run.id
+              : Number(context.payload.inputs.ci_run_id);
+
+            if (!Number.isSafeInteger(runId) || runId <= 0) {
+              throw new Error("Invalid CI workflow run ID.");
+            }
+
+            const { owner, repo } = context.repo;
+
+            const response = await github.rest.actions.getWorkflowRun({
+              owner,
+              repo,
+              run_id: runId
+            });
+
+            const run = response.data;
+
+            if (run.repository?.full_name !== `${owner}/${repo}`) {
+              throw new Error("CI run does not belong to this repository.");
+            }
+
+            if (run.head_repository?.full_name !== `${owner}/${repo}`) {
+              throw new Error("CI run was not built from this repository.");
+            }
+
+            if (
+              run.status !== "completed" ||
+              run.conclusion !== "success" ||
+              run.event !== "push" ||
+              run.head_branch !== "main"
+            ) {
+              throw new Error(
+                "Selected CI run must be a successful push to main."
+              );
+            }
+
+            core.setOutput("run_id", String(run.id));
+            core.setOutput("head_sha", run.head_sha);
+
+            core.info(`Validated successful CI run: ${run.id}`);
+            core.info(`Deployment commit: ${run.head_sha}`);
+
+      # 2. Checkout the exact revision used by successful CI
       - name: Checkout successful CI revision
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.workflow_run.head_sha }}
+          ref: ${{ steps.validate-ci.outputs.head_sha }}
 
-      # 2. Download image digests from the successful CI run
+      # 3. Download immutable image digests from that CI run
       - name: Download image digests
         uses: actions/download-artifact@v4
         with:
           name: image-digests
-          run-id: ${{ github.event.workflow_run.id }}
+          run-id: ${{ steps.validate-ci.outputs.run_id }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
           path: image-metadata
 
-      # 3. Verify Kubernetes access
+      # 4. Verify Kubernetes access
       - name: Verify Kubernetes access
         run: |
           set -euo pipefail
+
           kubectl config current-context
           kubectl cluster-info
           kubectl get nodes
 
-      # 4. Retrieve deployment secrets from Vault
+      # 5. Retrieve deployment secrets from Vault
       - name: Retrieve deployment secrets from Vault
         id: vault-secrets
         uses: hashicorp/vault-action@v3
@@ -72,7 +137,7 @@ jobs:
             secret/data/data/app/backend JWT_SECRET | JWT_SECRET ;
             secret/data/data/app/backend JWT_REFRESH_SECRET | JWT_REFRESH_SECRET
 
-      # 5. Validate deployment configuration
+      # 6. Validate deployment configuration
       - name: Validate required configuration
         env:
           DOCKERHUB_USERNAME: ${{ steps.vault-secrets.outputs.DOCKERHUB_USERNAME }}
@@ -91,12 +156,12 @@ jobs:
 
           echo "Required deployment configuration is available."
 
-      # 6. Create namespace
+      # 7. Create Kubernetes namespace
       - name: Apply Kubernetes namespace
         run: |
           kubectl apply -f k8s/namespace.yaml
 
-      # 7. Configure Docker Hub image pull credentials
+      # 8. Configure Docker Hub image pull credentials
       - name: Configure Docker Hub image pull credentials
         env:
           DOCKERHUB_USERNAME: ${{ steps.vault-secrets.outputs.DOCKERHUB_USERNAME }}
@@ -111,7 +176,7 @@ jobs:
             --docker-password="$DOCKERHUB_TOKEN" \
             --dry-run=client -o yaml | kubectl apply -f -
 
-      # 8. Configure backend JWT secrets
+      # 9. Configure backend JWT secrets
       - name: Configure backend JWT secrets
         env:
           JWT_SECRET: ${{ steps.vault-secrets.outputs.JWT_SECRET }}
@@ -130,7 +195,7 @@ jobs:
             --from-env-file="$SECRET_FILE" \
             --dry-run=client -o yaml | kubectl apply -f -
 
-      # 9. Apply backend configuration
+      # 10. Apply backend configuration
       - name: Apply backend configuration
         env:
           PRODUCTION_APP_URL: ${{ secrets.PRODUCTION_APP_URL }}
@@ -140,19 +205,23 @@ jobs:
           sed "s|https://REPLACE_WITH_YOUR_PRODUCTION_HOST|${PRODUCTION_APP_URL}|g" \
             k8s/configmap.yaml | kubectl apply -f -
 
-      # 10. Apply storage and services
+      # 11. Apply storage and services
       - name: Apply storage and services
         run: |
           set -euo pipefail
+
           kubectl apply -f k8s/backend-pvc.yaml
           kubectl apply -f k8s/backend-service.yaml
           kubectl apply -f k8s/frontend-service.yaml
 
-      # 11. Validate immutable image digests
+      # 12. Validate immutable image digests
       - name: Validate image digests
         id: images
         run: |
           set -euo pipefail
+
+          test -s image-metadata/backend-image.txt
+          test -s image-metadata/frontend-image.txt
 
           BACKEND_IMAGE=$(cat image-metadata/backend-image.txt)
           FRONTEND_IMAGE=$(cat image-metadata/frontend-image.txt)
@@ -166,7 +235,7 @@ jobs:
           echo "backend=$BACKEND_IMAGE" >> "$GITHUB_OUTPUT"
           echo "frontend=$FRONTEND_IMAGE" >> "$GITHUB_OUTPUT"
 
-      # 12. Deploy backend and frontend
+      # 13. Deploy backend and frontend
       - name: Deploy backend and frontend
         env:
           BACKEND_IMAGE: ${{ steps.images.outputs.backend }}
@@ -180,7 +249,7 @@ jobs:
           sed -E "s|image: docker.io/REPLACE_DOCKERHUB_USERNAME/skyvault-frontend:bootstrap|image: ${FRONTEND_IMAGE}|" \
             k8s/frontend-deployment.yaml | kubectl apply -f -
 
-      # 13. Verify deployment rollout
+      # 14. Verify deployment rollout
       - name: Verify deployment rollout
         id: rollout
         run: |
@@ -192,7 +261,7 @@ jobs:
           kubectl -n "$K8S_NAMESPACE" rollout status \
             deployment/frontend --timeout=300s
 
-      # 14. Smoke test frontend
+      # 15. Smoke test frontend
       - name: Smoke test frontend
         id: smoke
         env:
@@ -206,20 +275,21 @@ jobs:
               echo "Frontend smoke test passed."
               exit 0
             fi
+
             sleep 10
           done
 
           echo "Frontend smoke test failed."
           exit 1
 
-      # 15. Roll back failed deployment
+      # 16. Roll back failed rollout or smoke test
       - name: Roll back failed deployment
         if: failure() && (steps.rollout.outcome == 'failure' || steps.smoke.outcome == 'failure')
         run: |
           kubectl -n "$K8S_NAMESPACE" rollout undo deployment/backend || true
           kubectl -n "$K8S_NAMESPACE" rollout undo deployment/frontend || true
 
-      # 16. Show deployment status
+      # 17. Show deployment status
       - name: Show Kubernetes deployment status
         if: always()
         run: |
