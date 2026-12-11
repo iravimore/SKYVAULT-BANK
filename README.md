@@ -33,16 +33,8 @@ Transaction rules enforced by the backend: the amount must be above zero, you ca
 
 ## Architecture
 
-```mermaid
-flowchart LR
-    B[Browser<br/>React SPA] -->|HTTPS| N[nginx<br/>serves static build<br/>proxies /api]
-    N -->|/api/*| E[Express API<br/>Node 24]
-    E --> M[Middleware<br/>rate limit, validation,<br/>JWT, role check]
-    M --> C[Controllers]
-    C --> S[Services<br/>transactions, audit]
-    S --> D[(SQLite<br/>skyvault.db)]
-    E -.->|JSON logs| L[logs/ volume]
-```
+<img width="1774" height="887" alt="SkyVault Bank DevOps CI_CD Pipeline (1)" src="https://github.com/user-attachments/assets/041f69b4-35bf-4677-ba49-95cb5f931d62" />
+
 
 **Request path.** A page in the React app calls a service module, which uses a shared Axios client (`api.js`). The client attaches the JWT access token and, if it has expired, refreshes it and retries. In Docker, nginx serves the built frontend and forwards `/api/` requests to the backend container. In the API, each request passes through middleware (rate limiting, validation, authentication, role checks), then a controller, then a service that applies the business rules and talks to SQLite through the model layer.
 
